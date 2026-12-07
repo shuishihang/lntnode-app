@@ -38,6 +38,13 @@
   --van-dialog-background: #2b2830;
   --van-dialog-has-title-message-text-color: #cfcfcf;
   --van-dialog-confirm-button-text-color: #ee4e73;
+  --van-border-color: #32353e; /* 弹窗底部 hairline 分隔线等,默认浅灰在深底上刺眼 */
+
+/* Vant 4 弹窗按钮默认白底(var(--van-background-2)),在深色弹窗里白字白底看不见,
+   改成透明露出弹窗深色底:取消=白字,确认=粉字 */
+.van-dialog__footer .van-button--default {
+  background: transparent;
+}
   --van-empty-description-color: #787878;
   --van-loading-text-color: #cfcfcf;
   --van-pull-refresh-head-text-color: #cfcfcf;
