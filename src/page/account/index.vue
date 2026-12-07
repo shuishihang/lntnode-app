@@ -82,6 +82,16 @@
           <span class="today-item__value num">+{{ todayAmount.toLocaleString(undefined, { maximumFractionDigits: 2 }) }} LNT</span>
         </div>
       </div>
+
+      <!-- 智能体入口(UI 预览,后端未接入) -->
+      <div class="account__agent" @click="router.push({ name: 'agent' })">
+        <div class="account__agent-icon">AI</div>
+        <div class="account__agent-body">
+          <strong>{{ t('agentTitle') }} <span class="account__agent-badge">{{ t('agentBadge') }}</span></strong>
+          <small>{{ t('agentHeroDesc') }}</small>
+        </div>
+        <van-icon name="arrow" color="#AFAFAF" size="16" />
+      </div>
     </div>
   </van-pull-refresh>
 </template>
@@ -424,5 +434,59 @@ onDeactivated(() => {
   font-size: 12px;
   font-weight: 400;
   color: #787878;
+}
+
+/* 智能体入口 */
+.account__agent {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 14px;
+  border: 1px solid rgba(238, 78, 115, .22);
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(238, 78, 115, .16), rgba(113, 69, 154, .16));
+  cursor: pointer;
+}
+.account__agent-icon {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  border-radius: 13px;
+  background: linear-gradient(135deg, #71459a, #ee4e73);
+  color: #fff;
+  font-size: 16px;
+  font-weight: 700;
+  box-shadow: 0 6px 16px rgba(238, 78, 115, .22);
+}
+.account__agent-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.account__agent-body strong {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+}
+.account__agent-body small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #9fa3b2;
+  font-size: 10px;
+}
+.account__agent-badge {
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: rgba(238, 78, 115, .18);
+  color: #f19aaf;
+  font-size: 8px;
+  font-weight: 400;
 }
 </style>

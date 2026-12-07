@@ -15,6 +15,7 @@ const router = createRouter({
       children: [
         { path: '', redirect: '/home' },
         { path: 'home', name: 'home', component: () => import('@/page/home/index.vue') },
+        { path: 'agent', name: 'agent', component: () => import('@/page/agent/index.vue') },
         { path: 'btc', name: 'btc', component: () => import('@/page/btc/index.vue') },
         { path: 'assets', name: 'assets', component: () => import('@/page/assets/index.vue') },
         { path: 'pushes', name: 'pushes', component: () => import('@/page/pushes/index.vue') },
