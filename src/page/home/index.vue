@@ -197,8 +197,14 @@ function dotColor(row: Row): string {
   return 'green' // 激活完成且在线
 }
 
-function openAccount(d: Row['d']) {
+async function openAccount(d: Row['d']) {
   if (d.pwdHash) {
+    // Password remembered from a previous successful entry: skip the gate.
+    const saved = deviceStore.getRememberedPwd(d.mc)
+    if (saved !== null && (await deviceStore.verifyPwd(d.mc, saved))) {
+      enter(d.mc)
+      return
+    }
     pending.value = d
     gatePwd.value = ''
     showPwd.value = true
@@ -227,6 +233,8 @@ async function onPwdSubmit() {
       showToast(t('pwdWrong'))
       return
     }
+    // Remember it so next entries skip this dialog.
+    deviceStore.rememberPwd(pending.value.mc, gatePwd.value)
     showPwd.value = false
     enter(pending.value.mc)
   } finally {

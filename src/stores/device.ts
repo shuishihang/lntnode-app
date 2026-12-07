@@ -23,6 +23,21 @@ interface DeviceState {
   activeMc: string
 }
 
+// Remembered node passwords (plaintext, this device only, keyed by pubkey).
+// Lets the user re-enter a node without retyping the password every time.
+// Cleared on unbind / rebind / password change.
+const PWD_KEY = 'ln_remembered_pwds'
+function loadPwdMap(): Record<string, string> {
+  try {
+    return JSON.parse(localStorage.getItem(PWD_KEY) || '{}')
+  } catch {
+    return {}
+  }
+}
+function savePwdMap(m: Record<string, string>) {
+  localStorage.setItem(PWD_KEY, JSON.stringify(m))
+}
+
 export const useDeviceStore = defineStore('device', {
   state: (): DeviceState => ({ devices: [], activeMc: '' }),
   getters: {
@@ -41,6 +56,8 @@ export const useDeviceStore = defineStore('device', {
       if (i >= 0) this.devices[i] = d
       else this.devices.push(d)
       this.activeMc = d.mc
+      // Fresh bind (or rebind): drop any stale remembered password.
+      this.clearRememberedPwd(d.mc)
     },
     setActive(mc: string) {
       if (this.devices.some((d) => d.mc === mc)) this.activeMc = mc
@@ -50,9 +67,34 @@ export const useDeviceStore = defineStore('device', {
       if (!d?.pwdHash) return true
       return (await hashPassword(pwd)) === d.pwdHash
     },
+    /** Store the password locally so future node entries skip the gate. */
+    rememberPwd(mc: string, pwd: string) {
+      const d = this.devices.find((x) => x.mc === mc)
+      if (!d?.pubkey || !pwd) return
+      const m = loadPwdMap()
+      m[d.pubkey] = pwd
+      savePwdMap(m)
+    },
+    getRememberedPwd(mc: string): string | null {
+      const d = this.devices.find((x) => x.mc === mc)
+      if (!d?.pubkey) return null
+      return loadPwdMap()[d.pubkey] ?? null
+    },
+    clearRememberedPwd(mc?: string) {
+      const m = loadPwdMap()
+      const targets = mc
+        ? [this.devices.find((x) => x.mc === mc)?.pubkey]
+        : Object.keys(m)
+      for (const pk of targets) {
+        if (pk) delete m[pk]
+      }
+      savePwdMap(m)
+    },
     async setPwd(mc: string, pwd: string) {
       const d = this.devices.find((x) => x.mc === mc)
       if (d) d.pwdHash = await hashPassword(pwd)
+      // Old remembered password is now stale; drop it (re-gate on next entry).
+      this.clearRememberedPwd(mc)
     },
     setRemote(mc: string, on: boolean) {
       const d = this.devices.find((x) => x.mc === mc)
@@ -65,6 +107,7 @@ export const useDeviceStore = defineStore('device', {
     /** Remove a device (default: active one); returns whether any remain. */
     unbind(mc?: string): boolean {
       const target = mc || this.activeMc
+      this.clearRememberedPwd(target)
       this.devices = this.devices.filter((d) => d.mc !== target)
       if (this.activeMc === target) {
         this.activeMc = this.devices.length ? this.devices[0].mc : ''
