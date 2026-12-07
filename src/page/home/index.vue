@@ -185,14 +185,15 @@ const filtered = computed(() => {
 const shortPub = (k: string) => (k.length > 20 ? `${k.slice(0, 8)}****${k.slice(-8)}` : k)
 
 // 状态点颜色(旧 App:绿/黄/红/灰)
-// 与余额显示阶段联动:绿点 = 完全激活(asset_visible,区块阶段走完);
-// 已确认但区块未推进完仍属"确认中"黄点,确保状态与余额显示一致
+// 灰 = App 请求服务端失败/无数据(服务器侧问题,不是设备问题);
+// 红 = 设备离线(心跳超过 5 分钟未刷新,无论是否已付款);
+// 橙 = 设备在线但尚未完全激活(未付款 32000sats,或付款已确认但区块阶段未走完);
+// 绿 = 完全激活(asset_visible)且在线
 function dotColor(row: Row): string {
   const i = row.info
-  if (!i) return 'grey' // 请求失败/无数据
-  if (!i.paid) return 'grey' // 未充值(待付款,未进入任何流程)
-  if (!i.online) return 'red' // 已付款但离线
-  if (!i.asset_visible) return '#f59e0b' // 已确认但区块阶段未走完(确认中)
+  if (!i) return 'grey' // 请求失败/无数据(服务器请求问题)
+  if (!i.online) return 'red' // 设备不在线
+  if (!i.paid || !i.asset_visible) return '#f59e0b' // 在线但未完全激活(待付款/确认中)
   return 'green' // 激活完成且在线
 }
 
