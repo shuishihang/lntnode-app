@@ -71,7 +71,7 @@
         </div>
       </div>
 
-      <!-- 推送统计:今日 / 累计已推送 / 上限(累计与上限是两个独立数值) -->
+      <!-- 推送统计:仅保留今日推送次数与今日推送数量 -->
       <div class="account__today">
         <div class="today-item">
           <span class="today-item__label">{{ t('todayPushCount') }}</span>
@@ -80,14 +80,6 @@
         <div class="today-item">
           <span class="today-item__label">{{ t('todayPushAmount') }}</span>
           <span class="today-item__value num">+{{ todayAmount.toLocaleString(undefined, { maximumFractionDigits: 2 }) }} LNT</span>
-        </div>
-        <div class="today-item">
-          <span class="today-item__label">{{ t('cumulativePushed') }}</span>
-          <span class="today-item__value num">{{ (info?.total_pushed_display ?? 0).toLocaleString(undefined, { maximumFractionDigits: 2 }) }} LNT</span>
-        </div>
-        <div class="today-item">
-          <span class="today-item__label">{{ t('pushCap') }}</span>
-          <span class="today-item__value num">{{ info?.max_asset_push_amount ? (info.max_asset_push_amount / 1_000_000).toLocaleString(undefined, { maximumFractionDigits: 0 }) : '-' }} LNT</span>
         </div>
       </div>
     </div>

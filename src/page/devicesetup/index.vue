@@ -40,6 +40,12 @@
         <van-icon name="arrow" class="dsetup__arrow" />
       </div>
 
+      <!-- 版本(内部可见) -->
+      <div class="dsetup__row">
+        <span class="dsetup__label">{{ t('version') }}</span>
+        <span class="dsetup__value">v{{ appVersion }}</span>
+      </div>
+
       <!-- 删除节点:底部通栏实心红 -->
       <div class="dsetup__footer">
         <button class="dsetup__delete" @click="onDelete">{{ t('deleteNode') }}</button>
@@ -70,6 +76,9 @@ import { showConfirmDialog, showToast } from 'vant'
 import { useDeviceStore } from '@/stores/device'
 
 defineOptions({ name: 'DeviceSetupView' })
+
+// App 版本号,构建时由 apk-release.sh 从 build.gradle versionName 烘焙进来
+const appVersion = (import.meta.env.VITE_APP_VERSION as string) || '2.2'
 
 const { t } = useI18n()
 const route = useRoute()

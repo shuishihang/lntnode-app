@@ -34,9 +34,10 @@
   --van-button-primary-border-color: #ee4e73;
   --van-switch-on-background: #ee4e73;
   --van-popup-background: #242733;
+  --van-text-color: #fff; /* Vant 4 dialog/toast 等默认文字色,否则深灰字配深色弹窗看不清 */
   --van-dialog-background: #2b2830;
-  --van-dialog-header-text-color: #fff;
-  --van-dialog-message-text-color: #cfcfcf;
+  --van-dialog-has-title-message-text-color: #cfcfcf;
+  --van-dialog-confirm-button-text-color: #ee4e73;
   --van-empty-description-color: #787878;
   --van-loading-text-color: #cfcfcf;
   --van-pull-refresh-head-text-color: #cfcfcf;

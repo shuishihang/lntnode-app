@@ -62,7 +62,7 @@
         </div>
       </div>
       <!-- 发票信息(解析结果) -->
-      <div class="formAlone" v-if="invInfo">
+      <div class="formAlone" v-if="invInfo && !invMismatch">
         <div class="title"></div>
         <div class="addressBox invInfo">
           <div class="invRow"><span>{{ t('invPayee') }}</span><b>{{ invInfo.payee_alias || invInfo.payee_mc }}</b></div>
@@ -71,6 +71,11 @@
             <span>{{ t('status') }}</span><b>{{ invInfo.paid ? t('invStatusPaid') : t('invStatusPending') }}</b>
           </div>
         </div>
+      </div>
+      <!-- 币种不匹配提示（BTC 发票粘贴到 LNT 板块等） -->
+      <div class="formAlone" v-if="invMismatch">
+        <div class="title"></div>
+        <div class="addressBox invMismatch">{{ invMismatch }}</div>
       </div>
       <!-- 转账密码(设备间转账用) -->
       <div class="formAlone">
@@ -147,19 +152,36 @@ const memo = ref('')
 const password = ref('')
 const paying = ref(false)
 const invInfo = ref<InvoiceInfo | null>(null)
+// 发票与当前转账币种不匹配时的提示（例如 LNT 板块粘贴了 BTC 发票）
+const invMismatch = ref('')
+// 已解析发票的真实资产类型，用于提交前二次校验，杜绝跨币种支付
+const decodedAsset = ref<'btc' | 'lnt' | null>(null)
 
-// 粘贴/扫码到 lnbc 发票后自动解析金额与收款方(BTC/LNT 通用)
+// 粘贴/扫码到 lnbc 发票后自动解析金额与收款方。
+// BTC 与 LNT 是两套独立资产：发票自带 asset 标记，必须与当前板块一致，
+// 否则不显示金额（尤其不能把 BTC 发票的 sats 当成 LNT 数量显示）。
 let decodeTimer: number | undefined
 watch(address, (v) => {
   invInfo.value = null
   amount.value = ''
+  invMismatch.value = ''
+  decodedAsset.value = null
   const inv = v.trim()
   if (!inv.startsWith('lnbc')) return
   window.clearTimeout(decodeTimer)
   decodeTimer = window.setTimeout(async () => {
     try {
       const info = await api.decodeInvoice({ invoice: inv })
+      const invAsset = info.asset === 'btc' ? 'btc' : 'lnt'
       invInfo.value = info
+      decodedAsset.value = invAsset
+      if (invAsset !== which.value) {
+        // 币种不匹配：清空金额并在下方给出明确提示，禁止支付。
+        amount.value = ''
+        invMismatch.value = which.value === 'lnt' ? t('btcInvOnly') : t('lntInvOnly')
+        return
+      }
+      invMismatch.value = ''
       amount.value = String(info.amount)
     } catch { /* 非本网络发票,提交时再报错 */ }
   }, 400)
@@ -169,6 +191,11 @@ async function onSubmit() {
   const inv = address.value.trim()
   if (!inv) {
     showFailToast(t('sendInvoicePh'))
+    return
+  }
+  // 前端拦截：当前板块与发票资产不一致，绝不发起跨币种支付。
+  if (invMismatch.value) {
+    showFailToast(invMismatch.value)
     return
   }
   if (!password.value) {
@@ -190,7 +217,8 @@ async function onSubmit() {
   } catch (e) {
     const msg = errText(e)
     if (/password/i.test(msg)) showFailToast(t('wrongPwd'))
-    else if (/own invoice/i.test(msg)) showFailToast(t('invUnknown'))
+    else if (/own invoice/i.test(msg)) showFailToast(t('invSelfPay'))
+    else if (/btc payment.*not.*available|btc.*not.*support|only lnt/i.test(msg)) showFailToast(t('btcPayClosed'))
     else if (/already paid/i.test(msg)) showFailToast(t('invPaid'))
     else if (/expired/i.test(msg)) showFailToast(t('invExpired'))
     else if (/no transfer password/i.test(msg)) showFailToast(t('noPwdSet'))
@@ -484,6 +512,15 @@ onBeforeUnmount(stopScan)
 }
 .invRow.paid b {
   color: #39a72a;
+}
+.invMismatch {
+  background: rgba(238, 78, 115, 0.12);
+  border: 1px solid #ee4e73;
+  border-radius: 6px;
+  padding: 10px 12px;
+  color: #ee4e73;
+  font-size: 13px;
+  line-height: 1.5;
 }
 .submitBox button:disabled {
   opacity: 0.6;

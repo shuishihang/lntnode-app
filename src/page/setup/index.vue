@@ -29,7 +29,7 @@
 
     <div class="section-title"><span>{{ t('about') }}</span></div>
     <div class="card setup__group">
-      <van-cell :title="t('version')" value="1.3.0" />
+      <van-cell :title="t('version')" :value="appVersion" />
     </div>
 
     <div v-if="deviceStore.device" class="setup__unbind">
@@ -80,6 +80,10 @@ import { useDeviceStore } from '@/stores/device'
 const { t, locale } = useI18n()
 const router = useRouter()
 const deviceStore = useDeviceStore()
+
+// App version baked at build time by apk-release.sh (from build.gradle
+// versionName); always matches the installed APK/web bundle.
+const appVersion = (import.meta.env.VITE_APP_VERSION as string) || '2.2'
 
 const nameInput = ref(deviceStore.device?.name || deviceStore.device?.alias || '')
 const editingName = ref(false)
