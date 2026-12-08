@@ -41,7 +41,7 @@
       <div class="apiRow">
         <span class="apiLabel">{{ t('agentApiKey') }}</span>
         <span class="apiValue">sk-****-****-{{ apiKeyLast4 }}</span>
-        <button type="button" class="referralBtn" @click="showReferral = true">
+        <button type="button" class="referralBtn" @click="openReferral">
           {{ boundReferral ? t('agentBoundPrefix') + boundReferral : t('agentBindReferral') }}
         </button>
       </div>
@@ -55,15 +55,15 @@
       </div>
       <div class="usageHead">
         <span>{{ t('agentUsage') }}</span>
-        <span class="usagePreview">{{ t('agentUsagePreview') }}</span>
+        <span class="usagePreview">{{ t('agentUsageUnavailable') }}</span>
       </div>
       <div class="statsGrid">
         <div class="statItem">
-          <span class="statValue">¥{{ stats.recharged }}</span>
+          <span class="statValue">{{ stats.recharged }}</span>
           <span class="statLabel">{{ t('agentTotalRecharged') }}</span>
         </div>
         <div class="statItem">
-          <span class="statValue">¥{{ stats.consumed }}</span>
+          <span class="statValue">{{ stats.consumed }}</span>
           <span class="statLabel">{{ t('agentTotalConsumed') }}</span>
         </div>
         <div class="statItem">
@@ -145,7 +145,7 @@
         </div>
       </div>
       <button v-if="qrError" type="button" class="outlineBtn qrRetry" @click="retryQr">{{ t('agentRetry') }}</button>
-      <div v-else class="demoQrTip">{{ t('agentDemoQr') }}</div>
+      <div v-else-if="qrDataUrl" class="demoQrTip">{{ t('agentQrReady') }}</div>
     </div>
   </van-popup>
 
@@ -218,7 +218,7 @@
         </div>
       </div>
       <button v-if="rechargeQrError" type="button" class="outlineBtn qrRetry" @click="createRechargeQr">{{ t('agentRetry') }}</button>
-      <div v-else class="demoQrTip">{{ t('agentDemoQr') }}</div>
+      <div v-else-if="rechargeQr" class="demoQrTip">{{ t('agentQrReady') }}</div>
     </div>
   </van-popup>
 
@@ -268,8 +268,7 @@ function agentIdentity(): { mc: string; pubkey: string } | null {
 }
 
 /** Call an allow-listed OpenClaw API through our server. Returns null on any
- * failure (backend not deployed / not bound / device offline) so callers can
- * fall back to mock data instead of showing errors. */
+ * failure; the UI must show a placeholder/error rather than invent data. */
 async function callAgent<T = unknown>(method: string, request?: unknown, reqType?: 'GET' | 'POST'): Promise<T | null> {
   const id = agentIdentity()
   if (!agentLive.value || !id) return null
@@ -289,33 +288,32 @@ onMounted(async () => {
     agentLive.value = info.available === true
     if (agentLive.value) await loadLiveSummary()
   } catch {
-    // Backend not deployed yet (404) or network error: stay on mock.
     agentLive.value = false
   }
 })
 
-// ---------- mock data (used until the real backend is available) ----------
+// ---------- display data (placeholders until real values arrive) ----------
 const banners = computed(() => [
   { id: 'openclaw', title: t('agentHeroTitle'), desc: t('agentHeroDesc'), bg: 'linear-gradient(135deg,#3b2a63 0%,#71459a 48%,#ee4e73 100%)' },
   { id: 'social', title: t('agentSlide2Title'), desc: t('agentSlide2Desc'), bg: 'linear-gradient(135deg,#123f4a 0%,#137f83 55%,#37c6a0 100%)' },
   { id: 'market', title: t('agentSlide3Title'), desc: t('agentSlide3Desc'), bg: 'linear-gradient(135deg,#3a2b18 0%,#8a5a24 55%,#eea84e 100%)' },
 ])
 const heroIndex = ref(0)
-const balance = ref('128.50')
-const apiKeyLast4 = ref('a1b2')
-const stats = ref({ recharged: '500.00', consumed: '371.50', tokens: '1,284,930', requests: '8,642' })
+const balance = ref('—')
+const apiKeyLast4 = ref('—')
+// The current OpenClaw API exposes balance only, not recharge/usage aggregates.
+const stats = ref({ recharged: '—', consumed: '—', tokens: '—', requests: '—' })
 const boundReferral = ref('')
 const platforms = computed(() => [
   { key: 'wechat', name: t('agentWechat'), badge: '微', color: '#07c160', bg: 'rgba(7,193,96,.16)' },
   { key: 'qq', name: t('agentQq'), badge: 'Q', color: '#12b7f5', bg: 'rgba(18,183,245,.16)' },
   { key: 'feishu', name: t('agentFeishu'), badge: '飞', color: '#3370ff', bg: 'rgba(51,112,255,.16)' },
 ])
-const gatewayToken = ref('oc_live_7f3a9c2e8b1d4a6f0c5e2d9b7a3f1e8c6d4b2a')
-const tokenLast4 = computed(() => gatewayToken.value.slice(-4))
-const gatewayIp = ref('203.0.113.10')
+const gatewayToken = ref('')
+const tokenLast4 = computed(() => gatewayToken.value ? gatewayToken.value.slice(-4) : '—')
+const gatewayIp = ref('—')
 
-/** Pull the lightweight read-only values once the backend is live. These are
- * GET APIs on the device; failures silently keep the mock values. */
+/** Pull read-only values from the device. Missing values stay as placeholders. */
 async function loadLiveSummary() {
   if (!agentLive.value) return
   const [bal, token, apiKey, ip] = await Promise.all([
@@ -324,7 +322,10 @@ async function loadLiveSummary() {
     callAgent<string>('GetOpenClawApiKey'),
     callAgent<string>('GetIPV4'),
   ])
-  if (bal != null && String(bal).trim() !== '') balance.value = String(bal)
+  if (bal != null && String(bal).trim() !== '') {
+    const amount = Number(bal)
+    balance.value = Number.isFinite(amount) ? amount.toFixed(2) : '—'
+  }
   if (token != null && String(token).trim() !== '') gatewayToken.value = String(token)
   if (apiKey != null && String(apiKey).trim() !== '') apiKeyLast4.value = String(apiKey).slice(-4)
   if (ip != null && String(ip).trim() !== '') gatewayIp.value = String(ip)
@@ -339,9 +340,6 @@ const previewText = computed(() => {
   if (reason === 'disabled') return t('agentReasonDisabled')
   return t('agentFeatureDev')
 })
-
-// Trigger the summary load as soon as agentInfo resolves live.
-// (Called from the watcher-free path below via onMounted continuation.)
 
 function goBack() {
   if (window.history.length > 1) router.back()
@@ -406,44 +404,60 @@ function channelPrefix(key: string): string {
   return 'ChannelFeishu'
 }
 
-async function openPlatformQr(p: { key: string }) {
-  qrTitle.value = platforms.value.find((item) => item.key === p.key)?.name || p.key
-  qrPayload.value = `https://example.com/openclaw/connect?platform=${p.key}&demo=1`
-  showQr.value = true
-  if (agentLive.value) {
-    qrLoading.value = true
-    qrError.value = false
-    qrDataUrl.value = ''
-    const prefix = channelPrefix(p.key)
-    // Add the channel first (idempotent on device), then fetch its connect URL.
-    await callAgent(prefix + 'Add', null, 'POST')
-    const url = await callAgent<string>(prefix + 'Url', null, 'POST')
-    if (url != null && String(url).trim() !== '') {
-      qrPayload.value = String(url).trim()
-    }
-    // If the real call failed, qrPayload stays on its mock value.
+const qrPlatformKey = ref('')
+
+async function loadPlatformQr() {
+  if (!agentLive.value || !qrPlatformKey.value) {
+    qrError.value = true
+    qrLoading.value = false
+    return
   }
+  qrLoading.value = true
+  qrError.value = false
+  qrDataUrl.value = ''
+  qrPayload.value = ''
+  const prefix = channelPrefix(qrPlatformKey.value)
+  // Add starts the device-side login flow; Url waits for its real QR payload.
+  await callAgent(prefix + 'Add', null, 'POST')
+  await new Promise((resolve) => setTimeout(resolve, 2000))
+  const url = await callAgent<string>(prefix + 'Url', null, 'POST')
+  if (url == null || String(url).trim() === '') {
+    qrError.value = true
+    qrLoading.value = false
+    return
+  }
+  qrPayload.value = String(url).trim()
   await generatePlatformQr()
 }
 
+async function openPlatformQr(p: { key: string }) {
+  qrTitle.value = platforms.value.find((item) => item.key === p.key)?.name || p.key
+  qrPlatformKey.value = p.key
+  qrPayload.value = ''
+  qrDataUrl.value = ''
+  qrError.value = false
+  showQr.value = true
+  await loadPlatformQr()
+}
+
 function retryQr() {
-  void generatePlatformQr()
+  void loadPlatformQr()
 }
 
 async function openLog(p: { key: string; name: string }) {
-  logTitle.value = t('agentLogTitle')
-  const status = p.key === 'wechat' ? 'waiting for scan' : p.key === 'qq' ? 'bot disconnected' : 'waiting for authorization'
-  logContent.value = [
-    `[2026-12-07 17:38:20] ${p.name} channel starting...`,
-    '[2026-12-07 17:38:20] OpenClaw version: 2026.12.7',
-    '[2026-12-07 17:38:21] Gateway: ws://127.0.0.1:18789',
-    `[2026-12-07 17:38:21] Channel status: ${status}`,
-    '[2026-12-07 17:38:22] Heartbeat: ok (UI preview log)',
-  ].join('\n')
+  logTitle.value = `${p.name} ${t('agentLogTitle')}`
+  logContent.value = agentLive.value ? t('agentLogLoading') : t('agentLogUnavailable')
   showLog.value = true
-  if (agentLive.value) {
-    const tail = await callAgent<string>(channelPrefix(p.key) + 'LogsTail', null, 'POST')
-    if (tail != null && String(tail).trim() !== '') logContent.value = String(tail)
+  if (!agentLive.value) return
+  const tail = await callAgent<{ logs?: string[] } | string>(channelPrefix(p.key) + 'LogsTail', { tail: 100 }, 'POST')
+  if (tail == null) {
+    logContent.value = t('agentLogUnavailable')
+  } else if (typeof tail === 'string') {
+    logContent.value = tail
+  } else if (Array.isArray(tail.logs)) {
+    logContent.value = tail.logs.join('\n')
+  } else {
+    logContent.value = t('agentLogUnavailable')
   }
 }
 
@@ -455,56 +469,26 @@ function openGateway(kind: 'token' | 'ip') {
 }
 
 function openRecharge() {
-  payMethod.value = 'wechat'
-  selectedAmount.value = 50
-  customAmount.value = ''
-  rechargeQrError.value = false
-  showRecharge.value = true
+  showToast(t('agentFeatureUnavailable'))
 }
 
 async function createRechargeQr() {
-  if (!rechargeAmount.value) return
-  rechargeQrLoading.value = true
-  rechargeQrError.value = false
+  rechargeQrLoading.value = false
+  rechargeQrError.value = true
   rechargeQr.value = ''
-  try {
-    rechargeQr.value = await makeQr(`https://example.com/openclaw/recharge?amount=${rechargeAmount.value}&method=${payMethod.value}&demo=1`)
-  } catch {
-    rechargeQrError.value = true
-  } finally {
-    rechargeQrLoading.value = false
-  }
+  showToast(t('agentFeatureUnavailable'))
 }
 
 async function submitRecharge() {
-  const raw = customAmount.value.trim()
-  const amount = raw ? Number(raw) : selectedAmount.value
-  if (!Number.isFinite(amount) || amount <= 0 || amount > 10000 || !/^\d+(\.\d{1,2})?$/.test(raw || String(amount))) {
-    showToast(t('agentAmountInvalid'))
-    return
-  }
-  rechargeSubmitting.value = true
-  try {
-    rechargeAmount.value = amount
-    showRecharge.value = false
-    showRechargeQr.value = true
-    await createRechargeQr()
-    if (!rechargeQrError.value) showToast(t('agentRechargeSuccess'))
-  } finally {
-    rechargeSubmitting.value = false
-  }
+  showToast(t('agentFeatureUnavailable'))
+}
+
+function openReferral() {
+  showToast(t('agentFeatureUnavailable'))
 }
 
 function confirmReferral() {
-  const code = referralInput.value.trim()
-  if (!code) {
-    showToast(t('agentReferralRequired'))
-    return
-  }
-  boundReferral.value = code
-  referralInput.value = ''
-  showReferral.value = false
-  showToast(t('agentReferralSuccess'))
+  showToast(t('agentFeatureUnavailable'))
 }
 
 async function copy(text: string) {
