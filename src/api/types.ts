@@ -128,3 +128,41 @@ export interface AgentCallReq {
   /** optional; when set must match the API's HTTP method */
   req_type?: 'GET' | 'POST'
 }
+
+/** POST /api/v1/app/agent/account: legacy payment status merged with LLM usage.
+ * The server resolves the device API Key internally; it is never returned. */
+export interface AgentAccount {
+  balance: number
+  total_recharged: number
+  total_consumed: number
+  referral_bonus: number
+  referral_code: string
+  updated_at: string
+  total_tokens: number
+  total_input_tokens: number
+  total_output_tokens: number
+  total_cost: number
+  requests: number
+  api_key_last4: string
+}
+
+/** POST /api/v1/app/agent/recharge: a legacy recharge order. */
+export interface AgentRechargeOrder {
+  order_id: string
+  qr_code: string
+  amount: number
+  method: string
+}
+
+/** POST /api/v1/app/agent/recharge/order: order polling result. */
+export interface AgentRechargeStatus {
+  order_id: string
+  status: string
+  balance: number
+}
+
+/** POST /api/v1/app/agent/referral: referral binding result. */
+export interface AgentReferralResult {
+  code: string
+  balance: number
+}

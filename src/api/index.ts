@@ -1,6 +1,6 @@
 import axios from 'axios'
 import { Capacitor } from '@capacitor/core'
-import type { AgentCallReq, AgentInfo, ApiResp, AppDeviceInfo, AssetBalanceItem, InvoiceInfo, PayResult, PushRecord } from './types'
+import type { AgentAccount, AgentCallReq, AgentInfo, AgentRechargeOrder, AgentRechargeStatus, AgentReferralResult, ApiResp, AppDeviceInfo, AssetBalanceItem, InvoiceInfo, PayResult, PushRecord } from './types'
 
 const SERVER_KEY = 'fb_server'
 const DEFAULT_NATIVE_SERVER = 'http://162.14.106.50:18090'
@@ -87,5 +87,22 @@ export const api = {
   /** Call one allow-listed OpenClaw API on the device. Returns the raw data. */
   agentCall<T = unknown>(req: AgentCallReq): Promise<T> {
     return unwrap<T>(http.post('/api/v1/app/agent/call', req))
+  },
+  // ---- legacy payment / usage (proxied by our server, API Key stays server-side) ----
+  /** Balance + recharge/consumption totals + token/request usage in one call. */
+  agentAccount(req: DeviceReq): Promise<AgentAccount> {
+    return unwrap<AgentAccount>(http.post('/api/v1/app/agent/account', req))
+  },
+  /** Create a recharge order; the returned qr_code is a real payment QR. */
+  agentRecharge(req: DeviceReq & { method: 'wechat' | 'alipay'; amount: number }): Promise<AgentRechargeOrder> {
+    return unwrap<AgentRechargeOrder>(http.post('/api/v1/app/agent/recharge', req))
+  },
+  /** Poll one recharge order until status is paid/closed. */
+  agentRechargeOrder(req: DeviceReq & { order_id: string }): Promise<AgentRechargeStatus> {
+    return unwrap<AgentRechargeStatus>(http.post('/api/v1/app/agent/recharge/order', req))
+  },
+  /** Bind a referral code to the device's legacy account. */
+  agentReferral(req: DeviceReq & { code: string }): Promise<AgentReferralResult> {
+    return unwrap<AgentReferralResult>(http.post('/api/v1/app/agent/referral', req))
   },
 }

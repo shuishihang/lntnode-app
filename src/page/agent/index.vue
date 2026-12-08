@@ -55,7 +55,7 @@
       </div>
       <div class="usageHead">
         <span>{{ t('agentUsage') }}</span>
-        <span class="usagePreview">{{ t('agentUsageUnavailable') }}</span>
+        <span class="usagePreview">{{ accountLoaded ? t('agentUsageLive') : t('agentUsageUnavailable') }}</span>
       </div>
       <div class="statsGrid">
         <div class="statItem">
@@ -237,15 +237,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import QRCode from 'qrcode'
 import { showToast } from 'vant'
 import { useDeviceStore } from '@/stores/device'
 import { copyText } from '@/utils/clipboard'
-import { api } from '@/api'
-import type { AgentInfo } from '@/api/types'
+import { api, errText } from '@/api'
+import type { AgentAccount, AgentInfo } from '@/api/types'
 
 defineOptions({ name: 'AgentView' })
 
@@ -301,8 +301,9 @@ const banners = computed(() => [
 const heroIndex = ref(0)
 const balance = ref('—')
 const apiKeyLast4 = ref('—')
-// Recharge/usage aggregates belong to the legacy payment service and will be
-// proxied separately; until connected they must remain placeholders.
+// Balance, aggregates, usage and the API Key suffix come from our server's
+// legacy payment proxy. Until that call succeeds, keep honest placeholders.
+const accountLoaded = ref(false)
 const stats = ref({ recharged: '—', consumed: '—', tokens: '—', requests: '—' })
 const boundReferral = ref('')
 const platforms = computed(() => [
@@ -317,10 +318,9 @@ const gatewayIp = ref('—')
 /** Pull read-only values from the device. Missing values stay as placeholders. */
 async function loadLiveSummary() {
   if (!agentLive.value) return
-  const [bal, token, apiKey, ip] = await Promise.all([
+  const [bal, token, ip] = await Promise.all([
     callAgent<string>('GetApiKeyBalance'),
     callAgent<string>('GetOpenClawToken'),
-    callAgent<string>('GetOpenClawApiKey'),
     callAgent<string>('GetIPV4'),
   ])
   if (bal != null && String(bal).trim() !== '') {
@@ -328,8 +328,41 @@ async function loadLiveSummary() {
     balance.value = Number.isFinite(amount) ? amount.toFixed(2) : '—'
   }
   if (token != null && String(token).trim() !== '') gatewayToken.value = String(token)
-  if (apiKey != null && String(apiKey).trim() !== '') apiKeyLast4.value = String(apiKey).slice(-4)
   if (ip != null && String(ip).trim() !== '') gatewayIp.value = String(ip)
+  await loadAccount()
+}
+
+function money(v: number): string {
+  return Number.isFinite(v) ? v.toFixed(2) : '—'
+}
+
+function count(v: number): string {
+  return Number.isFinite(v) ? String(Math.round(v)) : '—'
+}
+
+/** Balance, recharge/consumption totals, token usage, referral code and the
+ * API Key suffix all come from /app/agent/account. The full API Key is never
+ * requested by the App any more — our server resolves it internally. */
+async function loadAccount(): Promise<AgentAccount | null> {
+  const id = agentIdentity()
+  if (!agentLive.value || !id) return null
+  try {
+    const a = await api.agentAccount(id)
+    accountLoaded.value = true
+    balance.value = money(a.balance)
+    stats.value = {
+      recharged: money(a.total_recharged),
+      consumed: money(a.total_consumed),
+      tokens: count(a.total_tokens),
+      requests: count(a.requests),
+    }
+    boundReferral.value = a.referral_code || ''
+    if (a.api_key_last4) apiKeyLast4.value = a.api_key_last4
+    return a
+  } catch {
+    accountLoaded.value = false
+    return null
+  }
 }
 
 /** Top banner text reflects the real backend state once agentInfo resolves. */
@@ -497,28 +530,156 @@ function openGateway(kind: 'token' | 'ip') {
   showGateway.value = true
 }
 
-function openRecharge() {
-  showToast(t('agentFeatureUnavailable'))
+let lastRecharge: { method: 'wechat' | 'alipay'; amount: number } | null = null
+let orderPollTimer: ReturnType<typeof setInterval> | null = null
+let orderPollTicks = 0
+
+function stopOrderPoll() {
+  if (orderPollTimer !== null) {
+    clearInterval(orderPollTimer)
+    orderPollTimer = null
+  }
 }
 
-async function createRechargeQr() {
-  rechargeQrLoading.value = false
-  rechargeQrError.value = true
+/** Poll the order through our server; stop on paid/closed or after ~5 minutes. */
+function startOrderPoll(orderId: string) {
+  stopOrderPoll()
+  orderPollTicks = 0
+  orderPollTimer = setInterval(async () => {
+    const id = agentIdentity()
+    if (!id || orderPollTicks++ > 100) {
+      stopOrderPoll()
+      return
+    }
+    try {
+      const res = await api.agentRechargeOrder({ ...id, order_id: orderId })
+      if (res.status === 'paid') {
+        stopOrderPoll()
+        showRechargeQr.value = false
+        showToast(t('agentRechargePaid'))
+        await loadAccount()
+      } else if (res.status === 'closed') {
+        stopOrderPoll()
+      }
+    } catch {
+      // a transient poll failure must not fake a result; keep polling
+    }
+  }, 3000)
+}
+
+function openRecharge() {
+  if (!agentLive.value) {
+    showToast(t('agentFeatureUnavailable'))
+    return
+  }
+  payMethod.value = 'wechat'
+  selectedAmount.value = 50
+  customAmount.value = ''
   rechargeQr.value = ''
-  showToast(t('agentFeatureUnavailable'))
+  rechargeQrError.value = false
+  showRecharge.value = true
+}
+
+function rechargeAmountValue(): number | null {
+  const raw = customAmount.value !== '' ? customAmount.value : String(selectedAmount.value)
+  if (!/^\d+(\.\d{1,2})?$/.test(raw)) return null
+  const amount = Number(raw)
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 10000) return null
+  return amount
 }
 
 async function submitRecharge() {
-  showToast(t('agentFeatureUnavailable'))
+  const amount = rechargeAmountValue()
+  if (amount === null) {
+    showToast(t('agentAmountInvalid'))
+    return
+  }
+  const id = agentIdentity()
+  if (!agentLive.value || !id) {
+    showToast(t('agentFeatureUnavailable'))
+    return
+  }
+  rechargeSubmitting.value = true
+  try {
+    const order = await api.agentRecharge({ ...id, method: payMethod.value, amount })
+    lastRecharge = { method: payMethod.value, amount }
+    rechargeAmount.value = Number.isFinite(order.amount) && order.amount > 0 ? order.amount : amount
+    rechargeQr.value = order.qr_code
+    rechargeQrError.value = false
+    rechargeQrLoading.value = false
+    showRecharge.value = false
+    showRechargeQr.value = true
+    startOrderPoll(order.order_id)
+  } catch (e) {
+    rechargeQr.value = ''
+    rechargeQrError.value = true
+    showToast(errText(e))
+  } finally {
+    rechargeSubmitting.value = false
+  }
+}
+
+/** Retry recreates the order with the same method and amount. */
+async function createRechargeQr() {
+  const id = agentIdentity()
+  if (!id || !agentLive.value || !lastRecharge) {
+    rechargeQrError.value = true
+    rechargeQrLoading.value = false
+    return
+  }
+  rechargeQrLoading.value = true
+  rechargeQrError.value = false
+  try {
+    const order = await api.agentRecharge({ ...id, ...lastRecharge })
+    rechargeAmount.value = Number.isFinite(order.amount) && order.amount > 0 ? order.amount : lastRecharge.amount
+    rechargeQr.value = order.qr_code
+    startOrderPoll(order.order_id)
+  } catch (e) {
+    rechargeQr.value = ''
+    rechargeQrError.value = true
+    showToast(errText(e))
+  } finally {
+    rechargeQrLoading.value = false
+  }
 }
 
 function openReferral() {
-  showToast(t('agentFeatureUnavailable'))
+  if (!agentLive.value) {
+    showToast(t('agentFeatureUnavailable'))
+    return
+  }
+  if (boundReferral.value) {
+    showToast(t('agentReferralAlreadyBound'))
+    return
+  }
+  referralInput.value = ''
+  showReferral.value = true
 }
 
-function confirmReferral() {
-  showToast(t('agentFeatureUnavailable'))
+async function confirmReferral() {
+  const code = referralInput.value.trim()
+  if (!code) {
+    showToast(t('agentReferralRequired'))
+    return
+  }
+  const id = agentIdentity()
+  if (!agentLive.value || !id) {
+    showToast(t('agentFeatureUnavailable'))
+    return
+  }
+  try {
+    const res = await api.agentReferral({ ...id, code })
+    boundReferral.value = res.code || code
+    if (Number.isFinite(res.balance)) balance.value = res.balance.toFixed(2)
+    showReferral.value = false
+    showToast(t('agentReferralSuccess'))
+    await loadAccount()
+  } catch (e) {
+    showToast(errText(e))
+  }
 }
+
+onUnmounted(stopOrderPoll)
 
 async function copy(text: string) {
   if (!text) return
