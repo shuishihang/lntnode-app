@@ -101,3 +101,30 @@ export interface ApiResp<T = unknown> {
   msg?: string
   data?: T
 }
+
+/** Result of POST /api/v1/app/agent/info. Tells the UI whether the device
+ * has a usable OpenClaw agent. Never contacts clawbox, safe on cold start. */
+export interface AgentInfo {
+  mc: string
+  pubkey: string
+  /** true only when agent backend is configured AND bound AND enabled */
+  available: boolean
+  /** '' when available; otherwise not_configured | not_bound | disabled */
+  reason: '' | 'not_configured' | 'not_bound' | 'disabled'
+  clawbox_mc?: string
+  clawbox_npub?: string
+  allowed_apis?: string[]
+}
+
+/** Request for POST /api/v1/app/agent/call. The server resolves the FRP
+ * secret/password itself; the client never handles them. */
+export interface AgentCallReq {
+  mc: string
+  pubkey: string
+  /** allow-listed OpenClaw API, e.g. GetOpenClawToken / ChannelWechatUrl */
+  api: string
+  /** JSON request body forwarded to the device; omit/null for GET APIs */
+  request?: unknown
+  /** optional; when set must match the API's HTTP method */
+  req_type?: 'GET' | 'POST'
+}

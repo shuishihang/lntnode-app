@@ -12,9 +12,9 @@
   </header>
 
   <div class="agentPage">
-    <div class="previewTip">
-      <van-icon name="info-o" size="14" />
-      <span>{{ t('agentFeatureDev') }}</span>
+    <div class="previewTip" :class="{ liveTip: agentLive }">
+      <van-icon :name="agentLive ? 'success' : 'info-o'" size="14" />
+      <span>{{ previewText }}</span>
     </div>
 
     <!-- Banner 轮播 -->
@@ -237,13 +237,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import QRCode from 'qrcode'
 import { showToast } from 'vant'
 import { useDeviceStore } from '@/stores/device'
 import { copyText } from '@/utils/clipboard'
+import { api } from '@/api'
+import type { AgentInfo } from '@/api/types'
 
 defineOptions({ name: 'AgentView' })
 
@@ -252,7 +254,47 @@ const router = useRouter()
 const deviceStore = useDeviceStore()
 const overlayStyle = { background: 'rgba(0,0,0,.72)' }
 
-// ---------- mock data (backend not connected yet) ----------
+// ---------- backend state ----------
+// True only when our server has the agent backend configured AND this device
+// is bound+enabled. Until then the mock values below keep the UI usable.
+const agentLive = ref(false)
+const agentInfo = ref<AgentInfo | null>(null)
+
+/** Identity required by every app agent API. */
+function agentIdentity(): { mc: string; pubkey: string } | null {
+  const d = deviceStore.device
+  if (!d?.pubkey) return null
+  return { mc: d.mc, pubkey: d.pubkey }
+}
+
+/** Call an allow-listed OpenClaw API through our server. Returns null on any
+ * failure (backend not deployed / not bound / device offline) so callers can
+ * fall back to mock data instead of showing errors. */
+async function callAgent<T = unknown>(method: string, request?: unknown, reqType?: 'GET' | 'POST'): Promise<T | null> {
+  const id = agentIdentity()
+  if (!agentLive.value || !id) return null
+  try {
+    return await api.agentCall<T>({ ...id, api: method, request: request ?? null, req_type: reqType })
+  } catch {
+    return null
+  }
+}
+
+onMounted(async () => {
+  const id = agentIdentity()
+  if (!id) return
+  try {
+    const info = await api.agentInfo(id)
+    agentInfo.value = info
+    agentLive.value = info.available === true
+    if (agentLive.value) await loadLiveSummary()
+  } catch {
+    // Backend not deployed yet (404) or network error: stay on mock.
+    agentLive.value = false
+  }
+})
+
+// ---------- mock data (used until the real backend is available) ----------
 const banners = computed(() => [
   { id: 'openclaw', title: t('agentHeroTitle'), desc: t('agentHeroDesc'), bg: 'linear-gradient(135deg,#3b2a63 0%,#71459a 48%,#ee4e73 100%)' },
   { id: 'social', title: t('agentSlide2Title'), desc: t('agentSlide2Desc'), bg: 'linear-gradient(135deg,#123f4a 0%,#137f83 55%,#37c6a0 100%)' },
@@ -260,17 +302,46 @@ const banners = computed(() => [
 ])
 const heroIndex = ref(0)
 const balance = ref('128.50')
-const apiKeyLast4 = 'a1b2'
-const stats = { recharged: '500.00', consumed: '371.50', tokens: '1,284,930', requests: '8,642' }
+const apiKeyLast4 = ref('a1b2')
+const stats = ref({ recharged: '500.00', consumed: '371.50', tokens: '1,284,930', requests: '8,642' })
 const boundReferral = ref('')
 const platforms = computed(() => [
   { key: 'wechat', name: t('agentWechat'), badge: '微', color: '#07c160', bg: 'rgba(7,193,96,.16)' },
   { key: 'qq', name: t('agentQq'), badge: 'Q', color: '#12b7f5', bg: 'rgba(18,183,245,.16)' },
   { key: 'feishu', name: t('agentFeishu'), badge: '飞', color: '#3370ff', bg: 'rgba(51,112,255,.16)' },
 ])
-const gatewayToken = 'oc_live_7f3a9c2e8b1d4a6f0c5e2d9b7a3f1e8c6d4b2a'
-const tokenLast4 = gatewayToken.slice(-4)
-const gatewayIp = '203.0.113.10'
+const gatewayToken = ref('oc_live_7f3a9c2e8b1d4a6f0c5e2d9b7a3f1e8c6d4b2a')
+const tokenLast4 = computed(() => gatewayToken.value.slice(-4))
+const gatewayIp = ref('203.0.113.10')
+
+/** Pull the lightweight read-only values once the backend is live. These are
+ * GET APIs on the device; failures silently keep the mock values. */
+async function loadLiveSummary() {
+  if (!agentLive.value) return
+  const [bal, token, apiKey, ip] = await Promise.all([
+    callAgent<string>('GetApiKeyBalance'),
+    callAgent<string>('GetOpenClawToken'),
+    callAgent<string>('GetOpenClawApiKey'),
+    callAgent<string>('GetIPV4'),
+  ])
+  if (bal != null && String(bal).trim() !== '') balance.value = String(bal)
+  if (token != null && String(token).trim() !== '') gatewayToken.value = String(token)
+  if (apiKey != null && String(apiKey).trim() !== '') apiKeyLast4.value = String(apiKey).slice(-4)
+  if (ip != null && String(ip).trim() !== '') gatewayIp.value = String(ip)
+}
+
+/** Top banner text reflects the real backend state once agentInfo resolves. */
+const previewText = computed(() => {
+  if (agentLive.value) return t('agentLiveTip')
+  const reason = agentInfo.value?.reason
+  if (reason === 'not_configured') return t('agentReasonNotConfigured')
+  if (reason === 'not_bound') return t('agentReasonNotBound')
+  if (reason === 'disabled') return t('agentReasonDisabled')
+  return t('agentFeatureDev')
+})
+
+// Trigger the summary load as soon as agentInfo resolves live.
+// (Called from the watcher-free path below via onMounted continuation.)
 
 function goBack() {
   if (window.history.length > 1) router.back()
@@ -328,10 +399,30 @@ async function generatePlatformQr() {
   }
 }
 
+/** Map our platform key to the OpenClaw channel API name prefix. */
+function channelPrefix(key: string): string {
+  if (key === 'wechat') return 'ChannelWechat'
+  if (key === 'qq') return 'ChannelQQ'
+  return 'ChannelFeishu'
+}
+
 async function openPlatformQr(p: { key: string }) {
   qrTitle.value = platforms.value.find((item) => item.key === p.key)?.name || p.key
   qrPayload.value = `https://example.com/openclaw/connect?platform=${p.key}&demo=1`
   showQr.value = true
+  if (agentLive.value) {
+    qrLoading.value = true
+    qrError.value = false
+    qrDataUrl.value = ''
+    const prefix = channelPrefix(p.key)
+    // Add the channel first (idempotent on device), then fetch its connect URL.
+    await callAgent(prefix + 'Add', null, 'POST')
+    const url = await callAgent<string>(prefix + 'Url', null, 'POST')
+    if (url != null && String(url).trim() !== '') {
+      qrPayload.value = String(url).trim()
+    }
+    // If the real call failed, qrPayload stays on its mock value.
+  }
   await generatePlatformQr()
 }
 
@@ -339,7 +430,7 @@ function retryQr() {
   void generatePlatformQr()
 }
 
-function openLog(p: { key: string; name: string }) {
+async function openLog(p: { key: string; name: string }) {
   logTitle.value = t('agentLogTitle')
   const status = p.key === 'wechat' ? 'waiting for scan' : p.key === 'qq' ? 'bot disconnected' : 'waiting for authorization'
   logContent.value = [
@@ -350,12 +441,16 @@ function openLog(p: { key: string; name: string }) {
     '[2026-12-07 17:38:22] Heartbeat: ok (UI preview log)',
   ].join('\n')
   showLog.value = true
+  if (agentLive.value) {
+    const tail = await callAgent<string>(channelPrefix(p.key) + 'LogsTail', null, 'POST')
+    if (tail != null && String(tail).trim() !== '') logContent.value = String(tail)
+  }
 }
 
 function openGateway(kind: 'token' | 'ip') {
   gatewayTitle.value = kind === 'token' ? t('agentGatewayToken') : t('agentGatewayIp')
-  gatewayValue.value = kind === 'token' ? `•••• •••• •••• ${tokenLast4}` : gatewayIp
-  gatewayCopyValue.value = kind === 'token' ? gatewayToken : gatewayIp
+  gatewayValue.value = kind === 'token' ? `•••• •••• •••• ${tokenLast4.value}` : gatewayIp.value
+  gatewayCopyValue.value = kind === 'token' ? gatewayToken.value : gatewayIp.value
   showGateway.value = true
 }
 
@@ -486,6 +581,11 @@ async function copy(text: string) {
   color: #f19aaf;
   font-size: 11px;
   line-height: 1.4;
+}
+.previewTip.liveTip {
+  border-color: rgba(55, 198, 160, .35);
+  background: rgba(55, 198, 160, .1);
+  color: #6fe0bd;
 }
 .heroSwipe {
   height: 162px;

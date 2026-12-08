@@ -1,6 +1,6 @@
 import axios from 'axios'
 import { Capacitor } from '@capacitor/core'
-import type { ApiResp, AppDeviceInfo, AssetBalanceItem, InvoiceInfo, PayResult, PushRecord } from './types'
+import type { AgentCallReq, AgentInfo, ApiResp, AppDeviceInfo, AssetBalanceItem, InvoiceInfo, PayResult, PushRecord } from './types'
 
 const SERVER_KEY = 'fb_server'
 const DEFAULT_NATIVE_SERVER = 'http://162.14.106.50:18090'
@@ -77,5 +77,15 @@ export const api = {
   /** Pay an invoice: authenticated by mc + pubkey + box menu password. */
   payInvoice(req: { mc: string; pubkey: string; password: string; invoice: string }): Promise<PayResult> {
     return unwrap<PayResult>(http.post('/api/v1/device/pay', req))
+  },
+  // ---- OpenClaw agent (proxied through our server, via the device FRP tunnel) ----
+  /** Whether this device has a usable agent. Always 200 with a reason; never throws
+   * for not_configured/not_bound/disabled, so it is safe on cold start. */
+  agentInfo(req: DeviceReq): Promise<AgentInfo> {
+    return unwrap<AgentInfo>(http.post('/api/v1/app/agent/info', req))
+  },
+  /** Call one allow-listed OpenClaw API on the device. Returns the raw data. */
+  agentCall<T = unknown>(req: AgentCallReq): Promise<T> {
+    return unwrap<T>(http.post('/api/v1/app/agent/call', req))
   },
 }
