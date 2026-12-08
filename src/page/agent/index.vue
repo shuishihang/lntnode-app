@@ -301,7 +301,8 @@ const banners = computed(() => [
 const heroIndex = ref(0)
 const balance = ref('—')
 const apiKeyLast4 = ref('—')
-// The current OpenClaw API exposes balance only, not recharge/usage aggregates.
+// Recharge/usage aggregates belong to the legacy payment service and will be
+// proxied separately; until connected they must remain placeholders.
 const stats = ref({ recharged: '—', consumed: '—', tokens: '—', requests: '—' })
 const boundReferral = ref('')
 const platforms = computed(() => [
@@ -405,6 +406,13 @@ function channelPrefix(key: string): string {
 }
 
 const qrPlatformKey = ref('')
+const qrLoginStarted = ref(false)
+
+function qrFromStatus(status: unknown): string {
+  if (!status || typeof status !== 'object') return ''
+  const qr = (status as { qrCode?: unknown }).qrCode
+  return typeof qr === 'string' ? qr.trim() : ''
+}
 
 async function loadPlatformQr() {
   if (!agentLive.value || !qrPlatformKey.value) {
@@ -417,22 +425,43 @@ async function loadPlatformQr() {
   qrDataUrl.value = ''
   qrPayload.value = ''
   const prefix = channelPrefix(qrPlatformKey.value)
-  // Add starts the device-side login flow; Url waits for its real QR payload.
-  await callAgent(prefix + 'Add', null, 'POST')
-  await new Promise((resolve) => setTimeout(resolve, 2000))
-  const url = await callAgent<string>(prefix + 'Url', null, 'POST')
-  if (url == null || String(url).trim() === '') {
+  // Only Add starts/restarts a login. Retry must keep the existing task,
+  // otherwise a slow WeChat CLI would be cancelled on every retry.
+  if (!qrLoginStarted.value) {
+    await callAgent(prefix + 'Add', null, 'POST')
+    qrLoginStarted.value = true
+  }
+
+  // Status exposes the QR as soon as the platform CLI prints it. WeChat's
+  // ilink helper is slower than QQ/Feishu, so poll instead of failing after
+  // one fixed two-second delay.
+  let url = ''
+  for (let attempt = 0; attempt < 12 && !url; attempt++) {
+    const status = await callAgent<unknown>(prefix + 'Status', null, 'POST')
+    url = qrFromStatus(status)
+    if (!url && attempt < 11) {
+      await new Promise((resolve) => setTimeout(resolve, 1000))
+    }
+  }
+  // Older device versions may not include qrCode in Status; Url remains the
+  // compatible fallback and waits briefly on the device itself.
+  if (!url) {
+    const fallback = await callAgent<string>(prefix + 'Url', null, 'POST')
+    if (fallback != null) url = String(fallback).trim()
+  }
+  if (!url) {
     qrError.value = true
     qrLoading.value = false
     return
   }
-  qrPayload.value = String(url).trim()
+  qrPayload.value = url
   await generatePlatformQr()
 }
 
 async function openPlatformQr(p: { key: string }) {
   qrTitle.value = platforms.value.find((item) => item.key === p.key)?.name || p.key
   qrPlatformKey.value = p.key
+  qrLoginStarted.value = false
   qrPayload.value = ''
   qrDataUrl.value = ''
   qrError.value = false
