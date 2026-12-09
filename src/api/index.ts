@@ -35,6 +35,7 @@ function errText(e: unknown): string {
     if (e.code === 'ECONNABORTED') return 'timeout'
     return e.message || 'network error'
   }
+  if (e instanceof Error) return e.message
   return String(e)
 }
 

@@ -254,6 +254,12 @@ const router = useRouter()
 const deviceStore = useDeviceStore()
 const overlayStyle = { background: 'rgba(0,0,0,.72)' }
 
+/** Map the server's 429 quota message to a localized, human-readable toast. */
+function agentErr(e: unknown): string {
+  const msg = errText(e)
+  return /too many requests|retry in \d+s/i.test(msg) ? t('agentRateLimited') : msg
+}
+
 // ---------- backend state ----------
 // True only when our server has the agent backend configured AND this device
 // is bound+enabled. Until then the mock values below keep the UI usable.
@@ -613,7 +619,7 @@ async function submitRecharge() {
   } catch (e) {
     rechargeQr.value = ''
     rechargeQrError.value = true
-    showToast(errText(e))
+    showToast(agentErr(e))
   } finally {
     rechargeSubmitting.value = false
   }
@@ -637,7 +643,7 @@ async function createRechargeQr() {
   } catch (e) {
     rechargeQr.value = ''
     rechargeQrError.value = true
-    showToast(errText(e))
+    showToast(agentErr(e))
   } finally {
     rechargeQrLoading.value = false
   }
@@ -675,7 +681,7 @@ async function confirmReferral() {
     showToast(t('agentReferralSuccess'))
     await loadAccount()
   } catch (e) {
-    showToast(errText(e))
+    showToast(agentErr(e))
   }
 }
 
